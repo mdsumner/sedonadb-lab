@@ -15,6 +15,7 @@ live issue so GitHub holds the canonical text.
 | subtree | status | one line |
 |---|---|---|
 | [mdim/](mdim/) | active | SedonaDB and GDAL multidim via the chunk relation: the development plan ([mdim/plan.md](mdim/plan.md)), upstream issue drafts, and the Setonix/slurm verification kit |
+| [tilerows/](tilerows/) | active | chunk references harvested in R as byterefs tables and as SedonaDB tile rows (the #1598 band layout), handed over as an Arrow stream and decoded by the engine |
 
 ## Context
 

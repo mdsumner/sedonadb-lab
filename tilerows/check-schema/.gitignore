@@ -1,0 +1,4 @@
+src/raster.rs
+target/
+rust-dump.txt
+Cargo.lock

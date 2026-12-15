@@ -1,0 +1,15 @@
+[package]
+name = "check-schema"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Prints SedonaDB's sedona.raster storage type, exported through the Arrow
+# C data interface, in the same one-line-per-node form as schema_lines()
+# in ../R/tilerows.R. src/raster.rs is copied from a sedona-db checkout by
+# run.sh; it is not committed.
+
+[dependencies]
+arrow-schema = { version = "59.3.0", features = ["ffi"] }
+
+[workspace]
