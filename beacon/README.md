@@ -22,7 +22,6 @@ python probe.py                # Beacon against them, then against BRAN
 | local, virtual references to raw bytes, no codec | fails: the virtual chunk container is not authorised |
 | local, `(time, y, x)` with 1D coordinates and CF time units | reads: one row per cell, `time` decoded to timestamps, `y`/`x` as columns, predicates on them work |
 | BRAN `mld` on source.coop, `https://` | repository and snapshot open; listing arrays fails on `numcodecs.zlib` |
-| BRAN `mld` on source.coop, `s3://` | refused: requests are signed, no anonymous option found |
 
 ## Findings
 

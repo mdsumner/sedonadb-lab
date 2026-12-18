@@ -12,9 +12,7 @@
 import os
 import sys
 
-# the s3:// probe resolves against source.coop's endpoint, not AWS itself;
 # quieten icechunk's log lines
-os.environ.setdefault("AWS_ENDPOINT_URL", "https://data.source.coop")
 os.environ.setdefault("ICECHUNK_LOG", "error")
 os.environ.setdefault("RUST_LOG", "error")
 
@@ -57,5 +55,7 @@ print(con.sql(f"""SELECT time, y, x, mld FROM read_icechunk('{p}')
 
 print("\nBRAN mld on source.coop:")
 probe("https, schema", bran, "SELECT * FROM read_icechunk_schema('{p}')")
-probe("s3, schema", "s3://" + bran.split("data.source.coop/")[1],
-      "SELECT * FROM read_icechunk_schema('{p}')")
+# The s3:// form of the same store is left out: anonymous s3 access to
+# source.coop gave different errors from different networks (a refused
+# signed request from one, a 404 from another), so it says more about the
+# route than about the reader.
