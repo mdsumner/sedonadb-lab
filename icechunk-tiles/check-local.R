@@ -84,10 +84,16 @@ row <- data.frame(tile = 1L, crs = NA_character_, t0 = 0, t1 = 1, t2 = 0, t3 = 0
 q <- "SELECT RS_SummaryStats(rast, 'sum', 1, false) AS s FROM t"
 before <- tryCatch({ sd_to_view(as_sedonadb_dataframe(as_raster_stream(row)), "t", overwrite = TRUE)
                      as.data.frame(sd_sql(q))$s }, error = function(e) conditionMessage(e))
-cat("https chunk before registering the host:\n  ", substr(paste(before), 1, 200), "\n")
-sedona_register_https("https://data.source.coop/ausantarctic/ausantarctic-scratch/README.md")
-sd_to_view(as_sedonadb_dataframe(as_raster_stream(row)), "t", overwrite = TRUE)
-after <- as.data.frame(sd_sql(q))$s
+if (is.numeric(before)) {
+  # apache/sedona-db#1771: the session makes the host's store on demand
+  cat("https chunk fetched with no registration (this build makes stores on demand)\n")
+  after <- before
+} else {
+  cat("https chunk before registering the host:\n  ", substr(paste(before), 1, 200), "\n")
+  sedona_register_https("https://data.source.coop/ausantarctic/ausantarctic-scratch/README.md")
+  sd_to_view(as_sedonadb_dataframe(as_raster_stream(row)), "t", overwrite = TRUE)
+  after <- as.data.frame(sd_sql(q))$s
+}
 cat(sprintf("after: SedonaDB sum %.6f, R sum %.6f\n", after, sum(tm)))
 stopifnot(isTRUE(all.equal(after, sum(tm))))
-cat("SedonaDB fetched and decoded an https chunk (zstd) once the host's store was registered\n")
+cat("SedonaDB fetched and decoded an https chunk (zstd)\n")

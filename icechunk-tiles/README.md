@@ -22,6 +22,7 @@ store concatenates two releases: BRAN2020 to 2009-12-31, BRAN2023 from
 | `R/icechunk-tiles.R` | | store, axis and tile-row helpers; the R raw decoder (shuffle + zlib); SedonaDB https store registration |
 | `harvest.R` | anywhere that reaches source.coop | axes (as declarations where regular), chunk refs for one spatial chunk across all time steps, which release each points into, tile rows with a time column; writes `out/mld-tiles.rds` |
 | `check-local.R` | anywhere that reaches source.coop | SedonaDB decodes BRAN's codec chain (synthetic chunks, edges clipped, fill excluded) and fetches an https chunk (the store's native Time chunk on source.coop) |
+| `to-parquet.R` | anywhere (sedonadb with #1767) | the harvested tile rows written as Parquet with the raster column as a plain struct, read back and queried; no chunk bytes read |
 | `compare.R` | where NCI THREDDS is reachable | the same chunks through every available route, values and times compared |
 
 ## What harvest.R finds (19 Dec 2026)
@@ -56,6 +57,27 @@ are recorded on the virtual references.
   reads a probe URL and ignores the error. Before: `No suitable object
   store found for https://...`; after: the chunk decodes and its sum
   matches.
+
+With #1771 (SedonaDB makes an object store on demand for a new host),
+`check-local.R` reports the https chunk fetched with no registration, and
+`sedona_register_https()` is no longer needed; it stays harmless for builds
+without it.
+
+## The chunk index as Parquet (#1767)
+
+`to-parquet.R` writes the 12265 BRAN tile rows, with `time` and
+`time_index` alongside, to one Parquet file of 0.2 MB, reads it back with
+the raster column recognised, and queries it by year. Any Parquet reader
+sees plain columns: pyarrow reads the `rast` column as an ordinary struct,
+and row 6209 as
+
+```
+{'uri': 'https://thredds.nci.org.au/thredds/fileServer/gb6/BRAN/BRAN2023/daily/ocean_mld_2010_01.nc',
+ 'offset': 861696, 'size': 2410901, 'content_type': None, 'checksum': None, 'inline': None}
+```
+
+That is the store's chunk index for one spatial chunk as a table any engine
+can read, and SedonaDB can decode from.
 
 ## compare.R routes
 
@@ -134,6 +156,23 @@ Routes that could not read the store, each a concrete gap:
 | tabularberg + pizzarr | pizzarr's codec layer has no `numcodecs.shuffle` (supports gzip, zstd, blosc, zlib, bz2, lzma) |
 | pizzarr zarrs | same message: the zarrs store fetches, but decoding still goes through pizzarr's codec layer (on the VM, also built without the icechunk feature) |
 | icechunk-r | "HTTP virtual chunks require a custom HTTP fetcher in this build": no virtual chunks over plain HTTP |
+
+## Building SedonaDB with the open raster PRs
+
+Until they merge, combine the PRs in a local branch (#1660 is included in
+#1765 and #1767; #1764, MRF tiles, conflicts with #1765 and is left out):
+
+```sh
+cd ~/sedona-db
+git fetch origin pull/1765/head:pr1765 pull/1767/head:pr1767 pull/1771/head:pr1771
+git checkout -b combo pr1767
+git merge --no-edit pr1765
+git merge --no-edit pr1771
+git submodule update --init --depth 1
+cd r/sedonadb
+Rscript bootstrap.R
+R CMD INSTALL .
+```
 
 ## Run on the VM
 

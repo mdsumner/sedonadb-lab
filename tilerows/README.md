@@ -33,6 +33,7 @@ The idea, built end to end at the smallest size that proves it:
 | `R/tilerows.R` | functions: `cog_refs()`, `tile_rows()`, `tile_rows_to_refs()`, `logical_row()`, `fetch_chunk()`, `decode_chunk()`, `tile_cells()`, `as_raster_stream()`, `schema_lines()` |
 | `run-local.R` | steps 1 to 4 plus building the streams; no SedonaDB needed. Writes `out/` |
 | `to-sedona.R` | step 5: rebuilds the rows from `out/byterefs-*.csv`, hands them to SedonaDB, checks the pixel sums, and checks the whole-file row (read with the `sedona.gdal` codec) against the tiles |
+| `native-vs-r.R` | the same GeoTIFF expanded by SedonaDB itself (`sd_read(tile = TRUE)`, apache/sedona-db#1765) and by tilerows, compared row by row and pixel by pixel; then written to Parquet with plain raster structs (#1767) and read back |
 | `check-schema/` | a tiny Rust program that prints SedonaDB's own `sedona.raster` storage type through the C data interface and diffs it with the R-built one |
 
 ## Run
@@ -79,6 +80,34 @@ If the default build cannot download abseil (it fetches it through vcpkg),
 build abseil 20250814.1 or later from source, install it, and set
 `SEDONADB_USE_VCPKG=false` before `R CMD INSTALL`. Ubuntu 24.04's packaged
 abseil is too old for s2geometry.
+
+## SedonaDB's own expansion (#1765) against tilerows
+
+With SedonaDB built from #1660, #1765, #1767 and #1771 together (29 Dec 2026),
+`native-vs-r.R` on the synthetic fixture gives:
+
+```
+SedonaDB: 5 tiles with references (15 band rows), 1 sparse tiles with none
+tilerows: 18 band rows, 15 matched to SedonaDB's by corner and band; sparse tiles agree: TRUE
+           check agree
+ uri (same file)  TRUE
+          offset  TRUE
+            size  TRUE
+  width x height  TRUE
+          codecs  TRUE
+pixel sums per tile and band: identical
+writing every tile row to Parquet fails: RS_AsStruct: a band has neither pixels in memory nor a chunk to read them from
+tile rows with references written to Parquet and read back: sums identical (5 tiles)
+```
+
+- The engine's TIFF expansion and the R harvest produce the same references:
+  the same byte ranges, edge shapes and codec lists (equal as JSON values;
+  the engine writes the keys in a different order). Both represent the sparse
+  tile the same way, as a band with no chunk that loads as its fill value.
+- Parquet round trip (#1767) works for tiles with references. A sparse tile
+  stops it: `RS_AsStruct` rejects a band with no chunk and no pixels in
+  memory, though that is how the layout represents an absent chunk and how
+  #1765 itself emits sparse TIFF tiles. Worth raising on #1767.
 
 ## Field mapping
 

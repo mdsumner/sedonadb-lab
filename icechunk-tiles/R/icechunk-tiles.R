@@ -136,6 +136,8 @@ fetch_ranges <- function(urls, offsets, sizes, connections = 8L) {
 # and the R package has no call to register a store directly. Reading any
 # path on a host registers that host's store first, so a deliberately failing
 # read of a probe URL leaves the store registered for the chunk fetches.
+# With apache/sedona-db#1771 the session makes the store on demand and this
+# is no longer needed (it stays harmless).
 sedona_register_https <- function(url) {
   res <- tryCatch(sedonadb::sd_read_parquet(url), error = function(e) e)
   invisible(res)
