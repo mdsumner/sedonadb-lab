@@ -14,6 +14,8 @@ import os
 import shutil
 import sys
 
+os.environ.setdefault("ICECHUNK_LOG", "error")
+
 import icechunk
 import numpy as np
 import zarr

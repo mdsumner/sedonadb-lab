@@ -12,6 +12,12 @@
 import os
 import sys
 
+# the s3:// probe resolves against source.coop's endpoint, not AWS itself;
+# quieten icechunk's log lines
+os.environ.setdefault("AWS_ENDPOINT_URL", "https://data.source.coop")
+os.environ.setdefault("ICECHUNK_LOG", "error")
+os.environ.setdefault("RUST_LOG", "error")
+
 import beacondb
 
 base = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "stores")
