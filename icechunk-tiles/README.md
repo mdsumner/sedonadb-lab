@@ -100,11 +100,32 @@ Every route that read the chunks agrees exactly, across the BRAN2020 to
 BRAN2023 switch. SedonaDB built all 12265 tile rows, SQL selected 12, and
 only those were fetched.
 
-The SedonaDB time is not yet a like-for-like comparison: it fetches the
-selected rows concurrently where the R routes fetch one step at a time,
-and it ran after the other routes had requested the same byte ranges. The
-`byterefs + curl, parallel` route and `TILES_SEDONA_FIRST=1` are there to
-separate those effects.
+### Where SedonaDB's speed comes from
+
+Later runs on the VM separated the effects (seconds for the 12 chunks,
+28.6 MB compressed):
+
+| route | fetch | decode | total |
+|---|---|---|---|
+| tabularberg, raw (one chunk at a time) | | | 9.5 to 11.3 |
+| GDAL (one chunk at a time) | | | 18.3 to 21.9 |
+| byterefs + curl, 12 requests on one HTTP/2 connection | 5.8 | 0.6 (R) | 6.5 |
+| byterefs + curl, 12 connections | 1.0 | 0.6 (R) | 1.7 |
+| SedonaDB | | | 0.9 |
+
+- **Not a warm cache.** SedonaDB takes 0.9 s whether it runs first
+  (`TILES_SEDONA_FIRST=1`) or last.
+- **Not decoding.** R decodes the 12 chunks in 0.6 s.
+- **Connections.** THREDDS gives about 3 to 5 MB/s per connection. A reader
+  that fetches one chunk at a time, or multiplexes its requests onto one
+  HTTP/2 connection, is held to that, whatever its decoder. SedonaDB
+  (through object_store) opens a connection per concurrent request, and so
+  does curl with `multiplex = FALSE`; with that, R's fetch drops from 5.8 s
+  to 1.0 s and the whole route is within a second of SedonaDB.
+
+So the engine is not reading the bytes any faster; it is asking for more of
+them at once. Any reader of virtual references into THREDDS gains the same
+way by fetching concurrently over separate connections.
 
 Routes that could not read the store, each a concrete gap:
 

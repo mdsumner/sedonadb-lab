@@ -108,9 +108,11 @@ decode_bran_chunk <- function(enc, meta) {
 }
 
 # Byte ranges fetched concurrently with curl's multi interface; returns the
-# bodies in input order
+# bodies in input order. multiplex = FALSE gives each request its own
+# connection: by default curl puts them all on one HTTP/2 connection, which
+# against NCI THREDDS is held to roughly one connection's throughput.
 fetch_ranges <- function(urls, offsets, sizes, connections = 8L) {
-  pool <- curl::new_pool(total_con = connections, host_con = connections)
+  pool <- curl::new_pool(total_con = connections, host_con = connections, multiplex = FALSE)
   out <- vector("list", length(urls))
   for (k in seq_along(urls)) local({
     kk <- k
