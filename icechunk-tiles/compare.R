@@ -13,8 +13,12 @@
 #   GDAL                   GDAL's Icechunk driver through gdalraster
 #   pizzarr zarrs          pizzarr's zarrs IcechunkStore
 #   icechunk-r             icechunk-r's store (virtual chunks may be unsupported)
+#   byterefs + curl        the tile rows' references fetched as concurrent
+#                          HTTP ranges, decoded in R (no Icechunk client)
 #   SedonaDB               tile rows for every time step, filtered in SQL,
 #                          decoded by the engine
+#
+# TILES_SEDONA_FIRST=1 runs SedonaDB before the R routes.
 # A route whose package is missing, or that fails, is recorded and skipped.
 
 here <- dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE)))
@@ -51,16 +55,40 @@ run_series <- function(f, its) {
 }
 try_route <- function(name, setup) {
   f <- tryCatch(setup(), error = function(e) e)
-  if (inherits(f, "error")) { cat(sprintf("  %-22s skipped: %s\n", name, conditionMessage(f))); return(NULL) }
+  if (inherits(f, "error")) { cat(sprintf("  %-26s skipped: %s\n", name, conditionMessage(f))); return(NULL) }
   r <- tryCatch(run_series(f, its), error = function(e) e)
-  if (inherits(r, "error")) { cat(sprintf("  %-22s failed: %s\n", name, conditionMessage(r))); return(NULL) }
-  cat(sprintf("  %-22s %.1f s\n", name, r$sec)); r
+  if (inherits(r, "error")) { cat(sprintf("  %-26s failed: %s\n", name, conditionMessage(r))); return(NULL) }
+  cat(sprintf("  %-26s %.1f s\n", name, r$sec)); r
 }
 
 repo <- ic_repo_open(bran_store(variable), authorize = "https://thredds.nci.org.au/")
 s <- ic_session_readonly(repo, branch = "main")
 key <- function(it) sprintf("%s/c/%d/%d/%d", variable, it - 1, cy, cx)
 store_url <- sprintf("https://data.source.coop/ausantarctic/ausantarctic-scratch/bluelink/bluelink-daily-%s/icechunk", variable)
+
+# TILES_SEDONA_FIRST=1 runs SedonaDB before any R route has requested the
+# same byte ranges, to rule out a warm server cache favouring it
+sedona_first <- identical(Sys.getenv("TILES_SEDONA_FIRST"), "1")
+# SedonaDB: every time step as a tile row; SQL picks the steps, and only
+# those rows' chunks are fetched and decoded (concurrently, under the
+# session's I/O budget)
+run_sedona <- function() tryCatch({
+  library(sedonadb)
+  sedona_register_https("https://thredds.nci.org.au/thredds/fileServer/gb6/BRAN/README.parquet")
+  build <- system.time({
+    stream <- as_raster_stream(rows[, setdiff(names(rows), "time")],
+      extra = data.frame(time = rows$time, time_index = rows$time_index))
+    sd_to_view(as_sedonadb_dataframe(stream), "bran", overwrite = TRUE)
+  })[["elapsed"]]
+  q <- sprintf("SELECT time_index, RS_SummaryStats(rast, 'count', 1, true) AS n,
+                       RS_SummaryStats(rast, 'sum', 1, true) AS s
+                FROM bran WHERE time_index IN (%s) ORDER BY time_index", paste(its - 1, collapse = ", "))
+  sec <- system.time(got <- as.data.frame(sd_sql(q)))[["elapsed"]]
+  cat(sprintf("  %-26s %.1f s (+ %.1f s to build %d tile rows)\n", "SedonaDB", sec, build, nrow(rows)))
+  list(sec = sec, build = build, got = got)
+}, error = function(e) { cat(sprintf("  %-26s failed: %s\n", "SedonaDB", conditionMessage(e))); NULL })
+
+if (sedona_first) sedona <- run_sedona()
 
 res <- list()
 res[["tabularberg, raw"]] <- try_route("tabularberg, raw", function() {
@@ -94,23 +122,24 @@ res[["icechunk-r"]] <- try_route("icechunk-r", function() {
   function(it) fixfill(decode_bran_chunk(store$get(key(it)), meta)[seq_len(ww), seq_len(hh)])
 })
 
-# SedonaDB: every time step as a tile row; SQL picks the steps, and only
-# those rows' chunks are fetched and decoded
-sedona <- tryCatch({
-  library(sedonadb)
-  sedona_register_https("https://thredds.nci.org.au/thredds/fileServer/gb6/BRAN/README.parquet")
-  build <- system.time({
-    stream <- as_raster_stream(rows[, setdiff(names(rows), "time")],
-      extra = data.frame(time = rows$time, time_index = rows$time_index))
-    sd_to_view(as_sedonadb_dataframe(stream), "bran", overwrite = TRUE)
-  })[["elapsed"]]
-  q <- sprintf("SELECT time_index, RS_SummaryStats(rast, 'count', 1, true) AS n,
-                       RS_SummaryStats(rast, 'sum', 1, true) AS s
-                FROM bran WHERE time_index IN (%s) ORDER BY time_index", paste(its - 1, collapse = ", "))
-  sec <- system.time(got <- as.data.frame(sd_sql(q)))[["elapsed"]]
-  cat(sprintf("  %-22s %.1f s (+ %.1f s to build %d tile rows)\n", "SedonaDB", sec, build, nrow(rows)))
-  list(sec = sec, build = build, got = got)
-}, error = function(e) { cat(sprintf("  %-22s failed: %s\n", "SedonaDB", conditionMessage(e))); NULL })
+# byterefs + curl: the same references straight from the tile rows, fetched
+# as concurrent HTTP range requests and decoded in R; no Icechunk client at
+# all. The parallel baseline for SedonaDB's concurrent loading.
+res[["byterefs + curl, parallel"]] <- (function() {
+  if (!requireNamespace("curl", quietly = TRUE)) { cat(sprintf("  %-26s skipped: no curl package\n", "byterefs + curl, parallel")); return(NULL) }
+  sel_rows <- rows[match(its - 1, rows$time_index), ]
+  r <- tryCatch({
+    sec <- system.time({
+      enc <- fetch_ranges(sel_rows$uri, sel_rows$offset, sel_rows$size, connections = length(its))
+      data <- lapply(enc, function(b) fixfill(decode_bran_chunk(b, meta)[seq_len(ww), seq_len(hh)]))
+    })[["elapsed"]]
+    list(sec = sec, steps = length(its), data = data)
+  }, error = function(e) e)
+  if (inherits(r, "error")) { cat(sprintf("  %-26s failed: %s\n", "byterefs + curl, parallel", conditionMessage(r))); return(NULL) }
+  cat(sprintf("  %-26s %.1f s\n", "byterefs + curl, parallel", r$sec)); r
+})()
+
+if (!sedona_first) sedona <- run_sedona()
 
 # ---- compare --------------------------------------------------------------
 

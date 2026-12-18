@@ -67,6 +67,7 @@ are recorded on the virtual references.
 | pizzarr zarrs | pizzarr's zarrs `IcechunkStore`, THREDDS authorized |
 | icechunk-r | icechunk-r's store (virtual chunks may not be supported yet) |
 | SedonaDB | all 12265 time steps as tile rows; `WHERE time_index IN (...)` in SQL; the engine fetches and decodes only those |
+| byterefs + curl, parallel | the tile rows' references fetched as concurrent HTTP range requests and decoded in R, with no Icechunk client: the parallel baseline for SedonaDB |
 
 The steps are 15 July of each year 2004 to 2015: six from BRAN2020, six
 from BRAN2023. Each route reads chunk (y 0, x 0), 1586 x 661 cells per step.
@@ -78,6 +79,40 @@ With THREDDS unreachable (as in the sandbox this was written in), every
 route fails at the fetch, and SedonaDB's error names the first selected
 step's file (`ocean_mld_2004_07.nc`), not 1993: the time filter is applied
 before any bytes are requested.
+
+`TILES_SEDONA_FIRST=1` runs SedonaDB before any R route has requested the
+same byte ranges, to rule out a warm server cache favouring it.
+
+## What compare.R found (19 Dec 2026, Nectar VM)
+
+Native R with SedonaDB built from #1660, and the `gdal-r-icechunk:dev`
+image, both reading chunk (y 0, x 0) at the 12 steps above:
+
+| route | where | seconds | per step | cells | checksum |
+|---|---|---|---|---|---|
+| tabularberg, raw | VM | 9.0 | 0.75 | 9631284 | 1016630737 |
+| tabularberg, raw | image | 7.8 | 0.65 | 9631284 | 1016630737 |
+| GDAL (Icechunk driver) | VM | 21.7 | 1.81 | 9631284 | 1016630737 |
+| GDAL (Icechunk driver) | image | 21.9 | 1.83 | 9631284 | 1016630737 |
+| SedonaDB | VM | 0.75 (+ 2.0 to build 12265 rows) | 0.06 | 9631284 | 1016630737 |
+
+Every route that read the chunks agrees exactly, across the BRAN2020 to
+BRAN2023 switch. SedonaDB built all 12265 tile rows, SQL selected 12, and
+only those were fetched.
+
+The SedonaDB time is not yet a like-for-like comparison: it fetches the
+selected rows concurrently where the R routes fetch one step at a time,
+and it ran after the other routes had requested the same byte ranges. The
+`byterefs + curl, parallel` route and `TILES_SEDONA_FIRST=1` are there to
+separate those effects.
+
+Routes that could not read the store, each a concrete gap:
+
+| route | reason |
+|---|---|
+| tabularberg + pizzarr | pizzarr's codec layer has no `numcodecs.shuffle` (supports gzip, zstd, blosc, zlib, bz2, lzma) |
+| pizzarr zarrs | same message: the zarrs store fetches, but decoding still goes through pizzarr's codec layer (on the VM, also built without the icechunk feature) |
+| icechunk-r | "HTTP virtual chunks require a custom HTTP fetcher in this build": no virtual chunks over plain HTTP |
 
 ## Run on the VM
 
@@ -105,5 +140,7 @@ Results go to `out/mld-compare-2004-2015.csv`.
 - More spatial chunks, and the other BRAN variables (temp and salt add a
   depth axis: one more index column, one more extra column).
 - A SedonaDB lane in the gdal-r-ci Icechunk report once #1660 merges.
-- Upstream asks this surfaces: a way to register an object store from R;
-  shuffle listed among the supported codecs.
+- Upstream asks this surfaces: a way to register an object store from R
+  (SedonaDB); shuffle listed among SedonaDB's supported codecs; a
+  `numcodecs.shuffle` codec in pizzarr (the unshuffle is four lines, see
+  `unshuffle()`); HTTP virtual chunks in icechunk-r.

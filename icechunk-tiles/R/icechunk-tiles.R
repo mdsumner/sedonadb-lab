@@ -107,6 +107,27 @@ decode_bran_chunk <- function(enc, meta) {
   matrix(v, nrow = cs[3])  # [x, y] (C order, x fastest)
 }
 
+# Byte ranges fetched concurrently with curl's multi interface; returns the
+# bodies in input order
+fetch_ranges <- function(urls, offsets, sizes, connections = 8L) {
+  pool <- curl::new_pool(total_con = connections, host_con = connections)
+  out <- vector("list", length(urls))
+  for (k in seq_along(urls)) local({
+    kk <- k
+    h <- curl::new_handle(url = urls[kk])
+    curl::handle_setheaders(h, Range = sprintf("bytes=%.0f-%.0f", offsets[kk], offsets[kk] + sizes[kk] - 1))
+    curl::multi_add(h, pool = pool,
+                    done = function(res) {
+                      if (!res$status_code %in% c(200L, 206L)) stop("HTTP ", res$status_code, " for ", urls[kk])
+                      out[[kk]] <<- res$content
+                    },
+                    fail = function(msg) stop(msg))
+  })
+  curl::multi_run(pool = pool)
+  if (any(vapply(out, is.null, TRUE))) stop("some ranges were not fetched")
+  out
+}
+
 # ------------------------------------------- SedonaDB object stores ----
 
 # SedonaDB resolves a chunk uri through the session's object-store registry,
