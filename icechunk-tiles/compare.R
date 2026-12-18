@@ -129,14 +129,16 @@ res[["byterefs + curl, parallel"]] <- (function() {
   if (!requireNamespace("curl", quietly = TRUE)) { cat(sprintf("  %-26s skipped: no curl package\n", "byterefs + curl, parallel")); return(NULL) }
   sel_rows <- rows[match(its - 1, rows$time_index), ]
   r <- tryCatch({
-    sec <- system.time({
-      enc <- fetch_ranges(sel_rows$uri, sel_rows$offset, sel_rows$size, connections = length(its))
-      data <- lapply(enc, function(b) fixfill(decode_bran_chunk(b, meta)[seq_len(ww), seq_len(hh)]))
-    })[["elapsed"]]
-    list(sec = sec, steps = length(its), data = data)
+    fetch_sec <- system.time(
+      enc <- fetch_ranges(sel_rows$uri, sel_rows$offset, sel_rows$size, connections = length(its)))[["elapsed"]]
+    decode_sec <- system.time(
+      data <- lapply(enc, function(b) fixfill(decode_bran_chunk(b, meta)[seq_len(ww), seq_len(hh)])))[["elapsed"]]
+    list(sec = fetch_sec + decode_sec, fetch_sec = fetch_sec, decode_sec = decode_sec,
+         mb = sum(lengths(enc)) / 1e6, steps = length(its), data = data)
   }, error = function(e) e)
   if (inherits(r, "error")) { cat(sprintf("  %-26s failed: %s\n", "byterefs + curl, parallel", conditionMessage(r))); return(NULL) }
-  cat(sprintf("  %-26s %.1f s\n", "byterefs + curl, parallel", r$sec)); r
+  cat(sprintf("  %-26s %.1f s (fetch %.1f s for %.1f MB, decode in R %.1f s)\n", "byterefs + curl, parallel",
+              r$sec, r$fetch_sec, r$mb, r$decode_sec)); r
 })()
 
 if (!sedona_first) sedona <- run_sedona()
