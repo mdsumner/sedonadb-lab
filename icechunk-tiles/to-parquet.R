@@ -38,3 +38,25 @@ one <- as.data.frame(sd_sql(
 cat(sprintf("time_index 6209 (2010-01-01) points into: %s\n", basename(one$uri)))
 stopifnot(sum(by_year$tiles) == nrow(rows), one$uri == rows$uri[rows$time_index == 6209])
 cat("read back: every row, recognised as rasters, references unchanged\n")
+
+# Pixels straight from the Parquet file: the query picks time steps by date,
+# and SedonaDB fetches and decodes only those rows' chunks from the source
+# netCDF files (byte ranges over https), with no R harvest in this step.
+# Same steps as compare.R (15 July, 2004 to 2015); its routes all give
+# 9631284 cells and checksum 1016630737.
+if (!identical(Sys.getenv("TILES_NO_FETCH"), "1")) {
+  q <- "SELECT time, RS_BandPath(rast, 1) AS uri,
+               RS_SummaryStats(rast, 'count', 1, true) AS n,
+               RS_SummaryStats(rast, 'sum', 1, true) AS s
+        FROM bran
+        WHERE date_part('month', time) = 7 AND date_part('day', time) = 15
+          AND date_part('year', time) BETWEEN 2004 AND 2015
+        ORDER BY time"
+  sec <- system.time(got <- as.data.frame(sd_sql(q)))[["elapsed"]]
+  got$release <- sub(".*/BRAN/(BRAN[0-9]+)/.*", "\\1", got$uri)
+  cat(sprintf("\npixels from the Parquet index: %d steps (%s) in %.1f s\n", nrow(got),
+              paste(names(table(got$release)), table(got$release), sep = " x", collapse = ", "), sec))
+  print(data.frame(date = format(got$time, "%Y-%m-%d"), release = got$release,
+                   cells = got$n, sum = sprintf("%.0f", got$s)), row.names = FALSE)
+  cat(sprintf("cells %.0f, checksum %.0f (compare.R: 9631284, 1016630737)\n", sum(got$n), sum(got$s)))
+}

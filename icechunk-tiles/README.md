@@ -79,6 +79,13 @@ and row 6209 as
 That is the store's chunk index for one spatial chunk as a table any engine
 can read, and SedonaDB can decode from.
 
+The script then reads pixels straight from that file: the query selects
+15 July of 2004 to 2015 by a predicate on `time`, and SedonaDB fetches and
+decodes only those twelve chunks from the source netCDF files on THREDDS,
+crossing from BRAN2020 to BRAN2023 at 2010 with nothing but the `uri` column
+changing. Its cells and checksum should match every route in `compare.R`.
+Set `TILES_NO_FETCH=1` to skip this step where THREDDS is not reachable.
+
 ## compare.R routes
 
 | route | how |
