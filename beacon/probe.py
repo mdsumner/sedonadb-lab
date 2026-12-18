@@ -5,9 +5,10 @@
 #
 #   python make-stores.py && python probe.py [storedir]
 #
-# read_icechunk is registered in the engine but not listed in table_functions()
-# or the docs. Its arguments, found by probing: path, branch, snapshot,
-# dimension names (List<Utf8>), skip groups that cannot broadcast (bool).
+# read_icechunk is documented at
+# https://docs.beacon-datalake.org/docs/2.1.0/sql/table-functions.html#read-icechunk
+# (location, branch, snapshot, dimensions) but not listed by table_functions().
+# Probing shows a fifth argument too: skip groups that cannot broadcast (bool).
 
 import os
 import sys

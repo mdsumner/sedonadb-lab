@@ -25,10 +25,13 @@ python probe.py                # Beacon against them, then against BRAN
 
 ## Findings
 
-- `read_icechunk` and `read_icechunk_schema` exist in the engine but are not
-  listed by `table_functions()` or in the docs. Arguments, found by probing:
-  path, branch, snapshot, dimension names (`List<Utf8>`), and a boolean to
-  skip groups that cannot broadcast.
+- `read_icechunk` is documented with arguments location, branch, snapshot
+  and dimensions
+  ([table functions](https://docs.beacon-datalake.org/docs/2.1.0/sql/table-functions.html#read-icechunk)),
+  and `CREATE EXTERNAL TABLE ... STORED AS ICECHUNK` registers a repository.
+  It is not listed by `table_functions()`, and probing shows a fifth
+  argument (skip groups that cannot broadcast). The page does not cover
+  virtual chunks, credentials or codecs.
 - Arrays become rows of cells, with 1D coordinate arrays as columns and CF
   time units decoded. This is the coordinate layer Zarr itself does not
   define, supplied by the reader, and it is the flat-cells level of the
