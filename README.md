@@ -17,6 +17,7 @@ live issue so GitHub holds the canonical text.
 | [mdim/](mdim/) | active | SedonaDB and GDAL multidim via the chunk relation: the development plan ([mdim/plan.md](mdim/plan.md)), upstream issue drafts, and the Setonix/slurm verification kit |
 | [tilerows/](tilerows/) | active | chunk references harvested in R as byterefs tables and as SedonaDB tile rows (the #1598 band layout), handed over as an Arrow stream and decoded by the engine |
 | [icechunk-tiles/](icechunk-tiles/) | active | an Icechunk store (BRAN on source.coop) read by SedonaDB through tabularberg's reference tables, compared with the other R readers |
+| [beacon/](beacon/) | probe | another DataFusion engine (Beacon) against Icechunk fixtures and the BRAN store: coordinates and CF time as columns work; `numcodecs.zlib` and virtual chunk authorisation are missing |
 
 ## Context
 
