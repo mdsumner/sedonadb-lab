@@ -417,10 +417,23 @@ as_raster_array <- function(rows) {
 }
 
 # A one-column table stream ("rast") ready for SedonaDB, DuckDB or IPC
-as_raster_stream <- function(rows, column = "rast") {
+# `extra`: optional data.frame with one row per tile (in tile order), whose
+# columns travel alongside the raster, e.g. a time stamp or chunk indices,
+# so SQL can filter on them before any pixels are fetched.
+as_raster_stream <- function(rows, column = "rast", extra = NULL) {
   rast <- as_raster_array(rows)
-  tbl_schema <- nanoarrow::na_struct(stats::setNames(list(raster_schema()), column))
-  tbl <- .na_struct(stats::setNames(list(rast), column), tbl_schema)
+  children <- stats::setNames(list(rast), column)
+  schemas <- stats::setNames(list(raster_schema()), column)
+  if (!is.null(extra)) {
+    if (nrow(extra) != rast$length) stop("extra needs one row per tile")
+    for (nm in names(extra)) {
+      a <- nanoarrow::as_nanoarrow_array(extra[[nm]])
+      children[[nm]] <- a
+      schemas[[nm]] <- nanoarrow::infer_nanoarrow_schema(a)
+    }
+  }
+  tbl_schema <- nanoarrow::na_struct(schemas)
+  tbl <- .na_struct(children, tbl_schema)
   nanoarrow::nanoarrow_array_set_schema(tbl, tbl_schema, validate = TRUE)
   nanoarrow::basic_array_stream(list(tbl), schema = tbl_schema)
 }
